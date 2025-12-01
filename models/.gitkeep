@@ -1,0 +1,4 @@
+# This directory contains downloaded models
+# Models are git-ignored due to their large size
+# Use the dashboard's "Download Models" button or run:
+#   python -c "from utils.model_downloader import download_all_models; download_all_models()"

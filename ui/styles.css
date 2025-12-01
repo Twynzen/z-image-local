@@ -1,0 +1,119 @@
+/*
+ * ui/styles.css - Custom styles for Z-Image-Turbo Dashboard
+ */
+
+/* Generate button */
+.generate-btn {
+    min-height: 60px !important;
+    font-size: 1.1em !important;
+    font-weight: bold !important;
+}
+
+/* Output image container */
+.output-image {
+    min-height: 400px;
+    border-radius: 8px;
+}
+
+/* Status boxes */
+.status-box {
+    padding: 10px;
+    border-radius: 8px;
+    background: var(--background-fill-secondary);
+}
+
+/* Gallery styling */
+.gallery-item {
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+/* Hide footer */
+footer {
+    display: none !important;
+}
+
+/* Tab styling */
+.tab-nav button {
+    font-weight: 500 !important;
+}
+
+.tab-nav button.selected {
+    border-bottom: 2px solid var(--primary-500) !important;
+}
+
+/* Accordion headers */
+.accordion-header {
+    font-weight: 600 !important;
+}
+
+/* Slider labels */
+.slider-label {
+    font-size: 0.9em;
+    color: var(--body-text-color-subdued);
+}
+
+/* Preset cards */
+.preset-card {
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--background-fill-secondary);
+    margin-bottom: 8px;
+}
+
+/* Memory stats */
+.memory-stats {
+    font-family: monospace;
+    font-size: 0.9em;
+    padding: 8px;
+    background: var(--background-fill-primary);
+    border-radius: 4px;
+}
+
+/* Progress bar */
+.progress-bar {
+    height: 4px;
+    background: var(--primary-500);
+    border-radius: 2px;
+    transition: width 0.3s ease;
+}
+
+/* Input focus states */
+textarea:focus,
+input:focus {
+    border-color: var(--primary-400) !important;
+    box-shadow: 0 0 0 2px var(--primary-100) !important;
+}
+
+/* Button hover effects */
+button:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+button:active {
+    transform: translateY(0);
+}
+
+/* Mobile responsiveness */
+@media (max-width: 768px) {
+    .generate-btn {
+        min-height: 50px !important;
+        font-size: 1em !important;
+    }
+
+    .output-image {
+        min-height: 300px;
+    }
+}
+
+/* Dark mode adjustments */
+@media (prefers-color-scheme: dark) {
+    .status-box {
+        background: var(--background-fill-secondary);
+    }
+
+    .preset-card {
+        background: var(--background-fill-secondary);
+    }
+}

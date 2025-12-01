@@ -1,0 +1,38 @@
+# Z-Image-Turbo Dashboard Requirements
+# Optimized for RTX 3070 with CUDA 12.4
+
+# Core ML Libraries - CUDA 12.4 for RTX 3070
+# Install with: pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu124
+torch>=2.5.0
+torchvision>=0.20.0
+torchaudio>=2.5.0
+
+# Diffusion pipeline (install from source for ZImagePipeline support)
+# pip install git+https://github.com/huggingface/diffusers
+diffusers>=0.32.0
+transformers>=4.45.0
+accelerate>=1.0.0
+safetensors>=0.4.5
+
+# GGUF support
+gguf>=0.10.0
+
+# HuggingFace Hub for model downloads
+huggingface-hub>=0.26.0
+
+# UI Framework
+gradio>=5.0.0
+
+# Image processing
+Pillow>=10.0.0
+numpy>=1.24.0
+
+# Utilities
+tqdm>=4.66.0
+pyyaml>=6.0.0
+
+# Optional: Optimized CUDA kernels (+10% speed)
+# kernels>=0.1.0
+
+# Optional: Memory efficient attention
+# xformers>=0.0.28
