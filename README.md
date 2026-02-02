@@ -7,8 +7,10 @@ Z-Image-Turbo is a 6 billion parameter diffusion model from Tongyi-MAI (Alibaba)
 ## Features
 
 - **Fast Generation**: 8-step inference with distilled model
-- **Memory Efficient**: GGUF quantization (Q4_K_S = 4.66 GB)
-- **Gradio Dashboard**: Full-featured web interface
+- **Memory Efficient**: GGUF quantization (8 variants from Q3_K_S to Q8_0)
+- **Configurable Variants**: Switch GGUF quantization via environment variable
+- **torch.compile Support**: Optional up to 60% faster inference
+- **Gradio Dashboard**: Full-featured web interface with 5 tabs
 - **Preset System**: Save and load generation configurations
 - **Metadata Embedding**: PNG files with embedded generation parameters
 - **Automatic Downloads**: HuggingFace model downloader
@@ -16,9 +18,9 @@ Z-Image-Turbo is a 6 billion parameter diffusion model from Tongyi-MAI (Alibaba)
 ## Requirements
 
 - **GPU**: NVIDIA RTX 3070 or equivalent (8GB+ VRAM)
-- **CUDA**: 12.4 recommended
+- **CUDA**: 12.6+ recommended
 - **Python**: 3.10+
-- **Disk Space**: ~13 GB for models
+- **Disk Space**: ~13 GB for models (varies by GGUF variant)
 
 ## Installation
 
@@ -34,29 +36,36 @@ source venv/bin/activate  # Linux/Mac
 # venv\Scripts\activate   # Windows
 ```
 
-### 2. Install PyTorch with CUDA 12.4
+### 2. Install PyTorch with CUDA 12.6
 
 ```bash
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu124
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu126
 ```
 
-### 3. Install diffusers from source (required for ZImagePipeline)
-
-```bash
-pip install git+https://github.com/huggingface/diffusers
-```
-
-### 4. Install remaining dependencies
+### 3. Install dependencies
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 5. Configure environment (optional, for optimized CUDA kernels)
+> **Note:** diffusers >= 0.36.0 includes ZImagePipeline in the stable release.
+> For the latest features, you can optionally install from source:
+> `pip install git+https://github.com/huggingface/diffusers`
+
+### 4. Configure environment (optional)
 
 ```bash
+# Optimized CUDA kernels
 export DIFFUSERS_GGUF_CUDA_KERNELS=true
+
+# Memory allocation tuning
 export PYTORCH_CUDA_ALLOC_CONF=garbage_collection_threshold:0.9,max_split_size_mb:464
+
+# Switch GGUF variant (default: Q4_K_S)
+export ZIMAGE_GGUF_VARIANT=Q4_K_S
+
+# Enable torch.compile for faster inference (experimental)
+export ZIMAGE_TORCH_COMPILE=true
 ```
 
 ## Quick Start
@@ -104,16 +113,23 @@ Z-Image-Turbo uses **S3-DiT** (Single-Stream Diffusion Transformer):
 
 ## GGUF Quantization Options
 
-For 8GB VRAM, the Q4_K_S variant offers optimal balance:
+Switch variants with `ZIMAGE_GGUF_VARIANT` environment variable. For 8GB VRAM, Q4_K_S offers optimal balance:
 
 | Variant | Size | VRAM Est. | Quality | Recommendation |
 |---------|------|-----------|---------|----------------|
-| Q3_K_M | 4.12 GB | ~5.5 GB | 60-70% | Extra headroom |
-| **Q4_K_S** | **4.66 GB** | **~7 GB** | **85-90%** | **Recommended** |
+| Q3_K_S | 3.79 GB | ~5 GB | 60-70% | Minimum viable |
+| Q3_K_M | 4.12 GB | ~5.5 GB | 65-75% | Extra headroom |
+| **Q4_K_S** | **4.66 GB** | **~7 GB** | **85-90%** | **Recommended (default)** |
 | Q4_K_M | 4.98 GB | ~7.5 GB | 85-90% | For LoRAs |
 | Q5_K_S | 5.19 GB | ~7.5 GB | 90-92% | Practical limit |
 | Q5_K_M | 5.52 GB | ~8 GB | 92-95% | Aggressive offload |
+| Q6_K | 5.91 GB | ~8.5 GB | 93-95% | High quality |
 | Q8_0 | 7.22 GB | >10 GB | 95-99% | Not viable 8GB |
+
+### Alternative GGUF Sources
+
+- [unsloth/Z-Image-Turbo-GGUF](https://huggingface.co/unsloth/Z-Image-Turbo-GGUF) - Dynamic 2.0 per-layer quantization
+- [gguf-org/z-image-gguf](https://huggingface.co/gguf-org/z-image-gguf) - IQ4_XS (4.34 GB) + quantized text encoders
 
 ## Generation Parameters
 
@@ -149,13 +165,13 @@ For 8GB VRAM, the Q4_K_S variant offers optimal balance:
 ```
 z-image-local/
 ├── app.py                    # Main Gradio application
-├── config.py                 # Global configuration
-├── requirements.txt          # Dependencies
+├── config.py                 # Global configuration + GGUF variants
+├── requirements.txt          # Dependencies (pinned for compatibility)
 ├── README.md                 # This file
 │
 ├── core/
 │   ├── __init__.py
-│   └── pipeline.py           # Inference pipeline
+│   └── pipeline.py           # Inference pipeline + torch.compile
 │
 ├── ui/
 │   ├── __init__.py
@@ -166,7 +182,7 @@ z-image-local/
 │   ├── __init__.py
 │   ├── image_utils.py        # Image saving with metadata
 │   ├── preset_manager.py     # Preset system
-│   └── model_downloader.py   # HuggingFace downloader
+│   └── model_downloader.py   # HuggingFace downloader (multi-variant)
 │
 ├── models/                   # Downloaded models (git-ignored)
 │   ├── diffusion_models/
@@ -196,6 +212,10 @@ torch_dtype = torch.float16
 pipe.enable_model_cpu_offload()  # Moves models to CPU when idle
 pipe.enable_vae_slicing()        # Process VAE in slices
 pipe.enable_vae_tiling()         # Tile large images
+
+# Optional: torch.compile for up to 60% faster inference
+# Set ZIMAGE_TORCH_COMPILE=true to enable
+pipe.transformer = torch.compile(pipe.transformer, mode="reduce-overhead")
 ```
 
 ## Troubleshooting
@@ -203,7 +223,7 @@ pipe.enable_vae_tiling()         # Tile large images
 ### Out of Memory (OOM)
 
 1. Reduce resolution to 896x896
-2. Use Q3_K_M variant instead
+2. Use a smaller GGUF variant: `export ZIMAGE_GGUF_VARIANT=Q3_K_S`
 3. Close other GPU applications
 4. Add environment variable:
    ```bash
@@ -213,25 +233,27 @@ pipe.enable_vae_tiling()         # Tile large images
 ### Slow Generation
 
 1. Use `euler + simple` scheduler with 5 steps
-2. Enable CUDA optimized kernels:
+2. Enable torch.compile: `export ZIMAGE_TORCH_COMPILE=true`
+3. Enable CUDA optimized kernels:
    ```bash
    export DIFFUSERS_GGUF_CUDA_KERNELS=true
    ```
-3. Install xformers for memory-efficient attention
+4. Install xformers for memory-efficient attention
 
 ### Low Quality Results
 
 1. Increase steps to 12-15
 2. Use `dpmpp_2m + sgm_uniform` scheduler
 3. Keep CFG at 0.0 (higher values degrade quality)
-4. Use detailed, descriptive prompts
+4. Use a higher quality GGUF variant: `export ZIMAGE_GGUF_VARIANT=Q6_K`
+5. Use detailed, descriptive prompts
 
 ### Model Not Found
 
 Run the model downloader from Settings tab, or manually download:
 
 ```bash
-# Transformer GGUF
+# Transformer GGUF (default variant)
 huggingface-cli download jayn7/Z-Image-Turbo-GGUF z_image_turbo-Q4_K_S.gguf --local-dir models/diffusion_models
 
 # Text Encoder
@@ -296,6 +318,7 @@ filepath = save_image_with_metadata(
 
 - Model: [Tongyi-MAI/Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo)
 - GGUF Conversion: [jayn7/Z-Image-Turbo-GGUF](https://huggingface.co/jayn7/Z-Image-Turbo-GGUF)
+- Alternative GGUF: [unsloth/Z-Image-Turbo-GGUF](https://huggingface.co/unsloth/Z-Image-Turbo-GGUF)
 - Pipeline: [Hugging Face Diffusers](https://github.com/huggingface/diffusers)
 
 ## Contributing

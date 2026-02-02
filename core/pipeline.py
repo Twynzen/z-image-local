@@ -9,19 +9,20 @@ Z-Image-Turbo uses S3-DiT architecture with:
 - Distilled model that doesn't require CFG guidance
 """
 import gc
+import logging
 import torch
 from typing import Optional, Tuple, Callable
 from PIL import Image
 
-import sys
-import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from config import (
     DEVICE, DTYPE, TRANSFORMER_PATH, MAX_SEQUENCE_LENGTH,
     DEFAULT_STEPS, DEFAULT_CFG, DEFAULT_WIDTH, DEFAULT_HEIGHT,
-    DEFAULT_SAMPLER, DEFAULT_SCHEDULER
+    DEFAULT_SAMPLER, DEFAULT_SCHEDULER,
+    ENABLE_TORCH_COMPILE, TORCH_COMPILE_MODE,
+    ACTIVE_GGUF_VARIANT,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ZImageTurboPipeline:
@@ -33,6 +34,7 @@ class ZImageTurboPipeline:
         self.device = DEVICE
         self.dtype = DTYPE
         self._is_loaded = False
+        self._compiled = False
 
     @property
     def is_loaded(self) -> bool:
@@ -66,10 +68,15 @@ class ZImageTurboPipeline:
             self._load_standard_pipeline()
 
         if progress_callback:
-            progress_callback(0.8, "Applying optimizations...")
+            progress_callback(0.7, "Applying memory optimizations...")
 
-        # Apply memory optimizations
         self._apply_memory_optimizations()
+
+        # torch.compile for faster inference (optional)
+        if ENABLE_TORCH_COMPILE and not self._compiled:
+            if progress_callback:
+                progress_callback(0.85, "Compiling model (first run will be slow)...")
+            self._apply_torch_compile()
 
         self._is_loaded = True
 
@@ -84,8 +91,8 @@ class ZImageTurboPipeline:
             from diffusers import ZImagePipeline
         except ImportError:
             raise ImportError(
-                "ZImagePipeline not found. Install diffusers from source:\n"
-                "pip install git+https://github.com/huggingface/diffusers"
+                "ZImagePipeline not found. Install diffusers >= 0.36.0:\n"
+                "pip install diffusers>=0.36.0"
             )
 
         self.pipe = ZImagePipeline.from_pretrained(
@@ -96,20 +103,23 @@ class ZImageTurboPipeline:
 
     def _load_gguf_pipeline(self):
         """Load pipeline with quantized GGUF transformer"""
+        import os
+
         try:
             from diffusers import ZImagePipeline
             from diffusers import GGUFQuantizationConfig
             from diffusers.models import AutoModel
         except ImportError:
             raise ImportError(
-                "Required diffusers components not found. Install from source:\n"
-                "pip install git+https://github.com/huggingface/diffusers"
+                "Required diffusers components not found. Install diffusers >= 0.36.0:\n"
+                "pip install diffusers>=0.36.0"
             )
 
         # Verify GGUF file exists
         if not os.path.exists(TRANSFORMER_PATH):
             raise FileNotFoundError(
                 f"GGUF model not found at {TRANSFORMER_PATH}\n"
+                f"Active variant: {ACTIVE_GGUF_VARIANT}\n"
                 "Run the model downloader or download manually from:\n"
                 "https://huggingface.co/jayn7/Z-Image-Turbo-GGUF"
             )
@@ -151,8 +161,28 @@ class ZImageTurboPipeline:
         # Attention optimization (if available)
         try:
             self.pipe.enable_xformers_memory_efficient_attention()
+            logger.info("xformers memory efficient attention enabled")
         except Exception:
-            pass  # xformers not installed
+            logger.debug("xformers not available, using default attention")
+
+    def _apply_torch_compile(self):
+        """Apply torch.compile to transformer for faster inference.
+
+        First generation after compile will be slower due to compilation,
+        but subsequent generations can be up to 60% faster.
+        """
+        if self.pipe is None or self._compiled:
+            return
+
+        try:
+            self.pipe.transformer = torch.compile(
+                self.pipe.transformer,
+                mode=TORCH_COMPILE_MODE,
+            )
+            self._compiled = True
+            logger.info(f"torch.compile applied with mode={TORCH_COMPILE_MODE}")
+        except Exception as e:
+            logger.warning(f"torch.compile failed (non-fatal): {e}")
 
     def generate(
         self,
@@ -245,6 +275,7 @@ class ZImageTurboPipeline:
             del self.pipe
             self.pipe = None
         self._is_loaded = False
+        self._compiled = False
         self._flush_memory()
 
 

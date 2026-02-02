@@ -12,10 +12,7 @@ from datetime import datetime
 from typing import Dict, Any, Optional, List
 from PIL import Image, PngImagePlugin
 
-import sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from config import OUTPUT_DIR
+from config import OUTPUT_DIR, ACTIVE_GGUF_VARIANT
 
 
 def save_image_with_metadata(
@@ -51,6 +48,8 @@ def save_image_with_metadata(
     """
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
+    model_name = f"Z-Image-Turbo GGUF {ACTIVE_GGUF_VARIANT}"
+
     # Create metadata
     params = {
         "prompt": prompt,
@@ -62,7 +61,7 @@ def save_image_with_metadata(
         "seed": seed,
         "width": width,
         "height": height,
-        "model": "Z-Image-Turbo GGUF Q4_K_S",
+        "model": model_name,
         "timestamp": datetime.now().isoformat(),
     }
 
@@ -81,7 +80,7 @@ def save_image_with_metadata(
         f"Negative prompt: {negative_prompt}\n"
         f"Steps: {steps}, Sampler: {sampler}, "
         f"CFG scale: {cfg}, Seed: {seed}, "
-        f"Size: {width}x{height}, Model: Z-Image-Turbo GGUF"
+        f"Size: {width}x{height}, Model: {model_name}"
     )
     pnginfo.add_text("generation_info", auto1111_format)
 

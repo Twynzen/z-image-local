@@ -4,11 +4,7 @@ ui/components.py - Reusable Gradio components for Z-Image-Turbo Dashboard
 Provides modular UI components that can be combined to build the interface.
 """
 import gradio as gr
-from typing import Tuple, List
-
-import sys
-import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from typing import Tuple
 
 from config import (
     DEFAULT_STEPS, DEFAULT_CFG, DEFAULT_SAMPLER, DEFAULT_SCHEDULER,
@@ -127,7 +123,6 @@ def create_output_display() -> dict:
         label="Generated Image",
         type="pil",
         show_download_button=True,
-        show_share_button=True,
     )
 
     with gr.Row():

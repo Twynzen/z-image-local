@@ -2,7 +2,7 @@
 utils/model_downloader.py - Automatic model download from HuggingFace
 
 Downloads required models for Z-Image-Turbo:
-- GGUF quantized transformer (~4.66 GB for Q4_K_S)
+- GGUF quantized transformer (configurable variant)
 - Qwen3 4B text encoder (~8 GB)
 - VAE encoder/decoder (~335 MB)
 """
@@ -10,39 +10,40 @@ import os
 import shutil
 from typing import Dict, Any, Optional, Callable
 
-import sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from config import MODELS_DIR
+from config import MODELS_DIR, ACTIVE_GGUF_VARIANT, GGUF_VARIANTS
 
 
-# Model repository information
-MODEL_REPOS = {
-    "transformer_gguf": {
-        "repo_id": "jayn7/Z-Image-Turbo-GGUF",
-        "filename": "z_image_turbo-Q4_K_S.gguf",
-        "subfolder": "diffusion_models",
-        "hf_subfolder": None,
-        "size_gb": 4.66,
-        "description": "GGUF quantized transformer (Q4_K_S)",
-    },
-    "text_encoder": {
-        "repo_id": "Comfy-Org/z_image_turbo",
-        "filename": "qwen_3_4b.safetensors",
-        "subfolder": "text_encoders",
-        "hf_subfolder": "split_files/text_encoders",
-        "size_gb": 8.0,
-        "description": "Qwen3 4B text encoder",
-    },
-    "vae": {
-        "repo_id": "Comfy-Org/z_image_turbo",
-        "filename": "ae.safetensors",
-        "subfolder": "vae",
-        "hf_subfolder": "split_files/vae",
-        "size_gb": 0.335,
-        "description": "VAE encoder/decoder (FLUX.1 compatible)",
-    },
-}
+def _get_model_repos() -> Dict[str, Dict[str, Any]]:
+    """Build model repos config based on active GGUF variant."""
+    variant_info = GGUF_VARIANTS.get(ACTIVE_GGUF_VARIANT, GGUF_VARIANTS["Q4_K_S"])
+    gguf_filename = f"z_image_turbo-{ACTIVE_GGUF_VARIANT}.gguf"
+
+    return {
+        "transformer_gguf": {
+            "repo_id": variant_info["repo"],
+            "filename": gguf_filename,
+            "subfolder": "diffusion_models",
+            "hf_subfolder": None,
+            "size_gb": variant_info["size_gb"],
+            "description": f"GGUF quantized transformer ({ACTIVE_GGUF_VARIANT})",
+        },
+        "text_encoder": {
+            "repo_id": "Comfy-Org/z_image_turbo",
+            "filename": "qwen_3_4b.safetensors",
+            "subfolder": "text_encoders",
+            "hf_subfolder": "split_files/text_encoders",
+            "size_gb": 8.0,
+            "description": "Qwen3 4B text encoder",
+        },
+        "vae": {
+            "repo_id": "Comfy-Org/z_image_turbo",
+            "filename": "ae.safetensors",
+            "subfolder": "vae",
+            "hf_subfolder": "split_files/vae",
+            "size_gb": 0.335,
+            "description": "VAE encoder/decoder (FLUX.1 compatible)",
+        },
+    }
 
 
 def get_model_path(model_key: str) -> str:
@@ -54,10 +55,11 @@ def get_model_path(model_key: str) -> str:
     Returns:
         Local file path
     """
-    if model_key not in MODEL_REPOS:
+    repos = _get_model_repos()
+    if model_key not in repos:
         raise ValueError(f"Unknown model: {model_key}")
 
-    config = MODEL_REPOS[model_key]
+    config = repos[model_key]
     return os.path.join(MODELS_DIR, config["subfolder"], config["filename"])
 
 
@@ -79,10 +81,11 @@ def download_model(
     except ImportError:
         raise ImportError("huggingface_hub required. Install with: pip install huggingface-hub")
 
-    if model_key not in MODEL_REPOS:
+    repos = _get_model_repos()
+    if model_key not in repos:
         raise ValueError(f"Unknown model: {model_key}")
 
-    config = MODEL_REPOS[model_key]
+    config = repos[model_key]
 
     # Destination directory
     dest_dir = os.path.join(MODELS_DIR, config["subfolder"])
@@ -105,7 +108,6 @@ def download_model(
         filename=config["filename"],
         subfolder=config.get("hf_subfolder"),
         local_dir=MODELS_DIR,
-        local_dir_use_symlinks=False,
     )
 
     # Move to correct directory if necessary
@@ -140,10 +142,11 @@ def download_all_models(
     Returns:
         Dict mapping model keys to local paths
     """
+    repos = _get_model_repos()
     paths = {}
-    total = len(MODEL_REPOS)
+    total = len(repos)
 
-    for i, (key, config) in enumerate(MODEL_REPOS.items()):
+    for i, (key, config) in enumerate(repos.items()):
         if progress_callback:
             progress_callback(i / total, f"Downloading {key}...")
 
@@ -161,9 +164,10 @@ def check_models_exist() -> Dict[str, Dict[str, Any]]:
     Returns:
         Dict with status for each model
     """
+    repos = _get_model_repos()
     status = {}
 
-    for key, config in MODEL_REPOS.items():
+    for key, config in repos.items():
         dest_path = os.path.join(
             MODELS_DIR,
             config["subfolder"],
@@ -193,11 +197,12 @@ def get_model_sizes() -> Dict[str, str]:
     Returns:
         Dict with size info for each model
     """
+    variant_info = GGUF_VARIANTS.get(ACTIVE_GGUF_VARIANT, GGUF_VARIANTS["Q4_K_S"])
     return {
-        "transformer_gguf": "4.66 GB (Q4_K_S)",
+        "transformer_gguf": f"{variant_info['size_gb']} GB ({ACTIVE_GGUF_VARIANT})",
         "text_encoder": "~8 GB",
         "vae": "335 MB",
-        "total": "~13 GB",
+        "total": f"~{variant_info['size_gb'] + 8.335:.1f} GB",
     }
 
 
@@ -234,3 +239,12 @@ def verify_model_integrity(model_key: str) -> bool:
     actual_mb = info["actual_size_mb"]
 
     return actual_mb >= expected_mb * 0.5
+
+
+def get_available_variants() -> Dict[str, Dict[str, Any]]:
+    """Get all available GGUF variants with their info
+
+    Returns:
+        Dict of variant name to info (size, vram, quality)
+    """
+    return GGUF_VARIANTS.copy()

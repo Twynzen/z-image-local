@@ -9,9 +9,6 @@ import json
 from typing import Dict, Any, Optional, List
 from datetime import datetime
 
-import sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from config import BASE_DIR, DEFAULT_PRESETS
 
 

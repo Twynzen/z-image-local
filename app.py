@@ -18,6 +18,8 @@ from config import (
     DEFAULT_STEPS, DEFAULT_CFG, DEFAULT_SAMPLER, DEFAULT_SCHEDULER,
     DEFAULT_WIDTH, DEFAULT_HEIGHT, MAX_HISTORY, QUEUE_SIZE,
     CONCURRENCY_LIMIT, SAMPLERS, SCHEDULERS, RESOLUTIONS,
+    ACTIVE_GGUF_VARIANT, GGUF_VARIANTS,
+    ENABLE_TORCH_COMPILE,
 )
 from core.pipeline import get_pipeline, ZImageTurboPipeline
 from utils.image_utils import (
@@ -56,7 +58,8 @@ def initialize_pipeline(progress=gr.Progress()):
         )
 
         progress(1.0, desc="Pipeline ready!")
-        return "Pipeline loaded successfully!"
+        compile_status = " (torch.compile enabled)" if ENABLE_TORCH_COMPILE else ""
+        return f"Pipeline loaded successfully! [{ACTIVE_GGUF_VARIANT}]{compile_status}"
     except Exception as e:
         return f"Error: {str(e)}"
 
@@ -146,11 +149,25 @@ def generate_image(
 def load_preset(preset_name: str):
     """Load configuration from a preset"""
     if not preset_name:
-        return [gr.update()] * 6
+        return (
+            gr.Slider(value=DEFAULT_STEPS),
+            gr.Slider(value=DEFAULT_CFG),
+            gr.Dropdown(value=DEFAULT_SAMPLER),
+            gr.Dropdown(value=DEFAULT_SCHEDULER),
+            gr.Slider(value=DEFAULT_WIDTH),
+            gr.Slider(value=DEFAULT_HEIGHT),
+        )
 
     preset = get_preset_manager().get_preset(preset_name)
     if preset is None:
-        return [gr.update()] * 6
+        return (
+            gr.Slider(value=DEFAULT_STEPS),
+            gr.Slider(value=DEFAULT_CFG),
+            gr.Dropdown(value=DEFAULT_SAMPLER),
+            gr.Dropdown(value=DEFAULT_SCHEDULER),
+            gr.Slider(value=DEFAULT_WIDTH),
+            gr.Slider(value=DEFAULT_HEIGHT),
+        )
 
     return (
         preset.get("steps", DEFAULT_STEPS),
@@ -167,7 +184,7 @@ def save_preset(name: str, steps: int, cfg: float, sampler: str,
     """Save current configuration as a preset"""
     if not name.strip():
         gr.Warning("Enter a preset name")
-        return "Name required", gr.update()
+        return "Name required", gr.Dropdown(choices=get_preset_manager().get_preset_names())
 
     success = get_preset_manager().save_preset(
         name=name.strip(),
@@ -185,7 +202,7 @@ def save_preset(name: str, steps: int, cfg: float, sampler: str,
             gr.Dropdown(choices=get_preset_manager().get_preset_names()),
         )
     else:
-        return "Error saving preset", gr.update()
+        return "Error saving preset", gr.Dropdown(choices=get_preset_manager().get_preset_names())
 
 
 def apply_resolution(resolution_name: str):
@@ -193,7 +210,7 @@ def apply_resolution(resolution_name: str):
     if resolution_name in RESOLUTIONS:
         w, h = RESOLUTIONS[resolution_name]
         return w, h
-    return gr.update(), gr.update()
+    return gr.Slider(), gr.Slider()
 
 
 def clear_outputs():
@@ -236,6 +253,13 @@ def check_models_status():
 def create_ui():
     """Create the Gradio user interface"""
 
+    # Load external CSS
+    css_path = os.path.join(os.path.dirname(__file__), "ui", "styles.css")
+    custom_css = ""
+    if os.path.exists(css_path):
+        with open(css_path, 'r') as f:
+            custom_css = f.read()
+
     # Custom theme
     theme = gr.themes.Soft(
         primary_hue="blue",
@@ -249,21 +273,16 @@ def create_ui():
     with gr.Blocks(
         title="Z-Image-Turbo Dashboard",
         theme=theme,
-        css="""
-            .generate-btn { min-height: 60px !important; font-size: 1.1em !important; }
-            .output-image { min-height: 400px; }
-            .status-box { padding: 10px; border-radius: 8px; }
-            footer { display: none !important; }
-        """
+        css=custom_css,
     ) as demo:
 
         # Session state
         history_state = gr.State([])
 
         # ============ HEADER ============
-        gr.Markdown("""
+        gr.Markdown(f"""
         # Z-Image-Turbo Dashboard
-        ### Image generation with S3-DiT diffusion optimized for RTX 3070
+        ### S3-DiT diffusion optimized for RTX 3070 | GGUF {ACTIVE_GGUF_VARIANT}
         """)
 
         # ============ TAB: GENERATION ============
@@ -357,7 +376,6 @@ def create_ui():
                         type="pil",
                         elem_classes=["output-image"],
                         show_download_button=True,
-                        show_share_button=True,
                     )
 
                     with gr.Row():
@@ -438,12 +456,30 @@ def create_ui():
                 )
 
             gr.Markdown("### Hardware Information")
+
+            _variant_info = GGUF_VARIANTS.get(ACTIVE_GGUF_VARIANT, {})
+            _compile_str = "Enabled" if ENABLE_TORCH_COMPILE else "Disabled"
             gr.Markdown(f"""
             - **Device:** {DEVICE}
             - **Target VRAM:** {VRAM_LIMIT_GB} GB
             - **Precision:** FP16 (optimal for RTX 3070)
-            - **GGUF Model:** {MODEL_INFO['gguf_variant']} ({MODEL_INFO['gguf_size_gb']} GB)
+            - **GGUF Variant:** {ACTIVE_GGUF_VARIANT} ({MODEL_INFO['gguf_size_gb']} GB)
+            - **Est. VRAM Usage:** {_variant_info.get('vram_est', 'N/A')}
+            - **Quality Rating:** {_variant_info.get('quality', 'N/A')}
+            - **torch.compile:** {_compile_str}
             """)
+
+            gr.Markdown("### Available GGUF Variants")
+            gr.Markdown(
+                "Set `ZIMAGE_GGUF_VARIANT` environment variable to switch. "
+                "Current: **" + ACTIVE_GGUF_VARIANT + "**"
+            )
+
+            variants_table = "| Variant | Size | VRAM Est. | Quality |\n|---|---|---|---|\n"
+            for name, info in GGUF_VARIANTS.items():
+                marker = " **(active)**" if name == ACTIVE_GGUF_VARIANT else ""
+                variants_table += f"| {name}{marker} | {info['size_gb']} GB | {info['vram_est']} | {info['quality']} |\n"
+            gr.Markdown(variants_table)
 
         # ============ TAB: HELP ============
         with gr.Tab("Help"):
@@ -465,6 +501,13 @@ def create_ui():
             - **OOM:** Reduce resolution or use Q3_K variant
             - **Slow:** Use `euler + simple` with 5 steps
             - **Low quality:** Increase steps to 12-15
+
+            ### Performance Tips
+
+            - **torch.compile:** Set `ZIMAGE_TORCH_COMPILE=true` for up to 60% faster inference
+              (first generation will be slow due to compilation warmup)
+            - **GGUF variant:** Set `ZIMAGE_GGUF_VARIANT=Q6_K` for higher quality if VRAM allows
+            - **CUDA kernels:** Set `DIFFUSERS_GGUF_CUDA_KERNELS=true` for optimized kernels
 
             ### Model Architecture
 
@@ -558,4 +601,5 @@ if __name__ == "__main__":
         server_port=7860,
         share=False,
         show_error=True,
+        max_file_size="50mb",
     )
